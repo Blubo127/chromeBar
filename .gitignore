@@ -1,0 +1,43 @@
+# 注意：docs/、requests/、logs/ 必须入库，切勿在此忽略。
+# （logs/ 内为 .md 记录，不受下方 *.log 规则影响。）
+
+# 运行时 PID / 锁文件
+.run/
+
+# 本地密钥与环境变量（*.pem 含 Chrome「打包扩展程序」生成的私钥）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+.claude/settings.local.json
+
+# 扩展打包产物
+*.crx
+*.zip
+
+# 依赖目录
+node_modules/
+.venv/
+venv/
+__pycache__/
+
+# 运行时临时文件
+*.log
+*.pid
+*.tmp
+*.temp
+tmp/
+temp/
+.cache/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
