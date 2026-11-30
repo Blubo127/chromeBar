@@ -1,84 +1,113 @@
 # 架构（ARCHITECTURE）
 
-> **状态：规划架构，尚未实现。** 截至 2026-11-29，仓库内没有任何扩展代码。
-> 模块划分与数据流来自 `init.md`。§4.1 的平台事实于 2026-11-29 查阅 Chrome 官方文档确认（链接见 §5）；尚未确定的内容标 `Needs Verification`。代码落地后须按真实实现修订本文。
+> **状态：已按 v0.1.0 的真实实现修订（2026-11-29）。** §5 的平台事实来自 Chrome 官方文档（链接见 §7）与本项目在 Chrome 158 上的实测。
 
 ## 1. 模块与职责
 
+所有扩展文件平铺在项目根目录，加载已解压扩展时直接选择根目录。
+
 | 文件 | 运行环境 | 职责 |
 | :--- | :--- | :--- |
-| `manifest.json` | — | 声明 Manifest V3、`tabs` / `storage` / `favicon` 权限与全局快捷键 |
-| `background.js` | Service Worker | 监听 `chrome.tabs` 的创建、更新、激活、移除事件；负责域名聚合计算、去重、暂存与恢复；向当前活跃标签页广播最新状态 |
-| `content.js`、`content.css` | 网页内的 Content Script | 注入 Shadow DOM 容器；渲染四向停靠栏；处理收展状态机、搜索过滤与交互事件 |
-| `popup.html`、`popup.js` | 扩展弹窗页 | 受限页面的轻量兜底面板，复用相同的数据通信逻辑 |
-| `README.md` | — | 面向用户的安装步骤与快捷键说明 |
+| `manifest.json` | — | MV3 声明：权限 `tabs` / `storage` / `favicon`；命令 `toggle-bar`（`Alt+S`）；content script 匹配 `<all_urls>`；`web_accessible_resources` 开放 `content.css` 与 `_favicon/*`；`minimum_chrome_version` 121 |
+| `background.js` | Service Worker | 监听 `chrome.tabs` / `chrome.windows` / `chrome.storage` 事件；计算域名、重复标签；执行切换、关闭、暂存、恢复、去重；向各窗口的活跃标签页与 popup 广播状态；处理快捷键 |
+| `content.js` | Content Script；同时被 `popup.html` 以普通脚本引入 | 界面层。导出 `createApp(mode)`，包含渲染、搜索、收展状态机与全部交互。作为 content script 时自行创建 Shadow DOM 宿主并挂载 `dock` 模式；在扩展页面中只把 `createApp` 挂到 `window.ChromeBar` |
+| `content.css` | Shadow DOM 内的 `<link>`；`popup.html` 的 `<link>` | 停靠栏与 popup 共用的全部样式。**不**写进 manifest 的 `content_scripts.css`，因此不会进入宿主页面文档 |
+| `popup.html`、`popup.js` | 扩展弹窗页 | 引入 `content.css` 与 `content.js`，调用 `ChromeBar.createApp('popup')` 挂载同一套面板；切换标签后关闭弹窗 |
+| `README.md` | — | 面向用户的安装与使用说明 |
 
-**文件位置**：按 `init.md` 的精简结构，上述文件平铺在项目根目录，加载已解压扩展时直接选择项目根目录。两点 `Needs Verification`：
-
-- 是否改放子目录，以便打包时与 `docs/` 等文件隔离。
-- 根目录整体会被 Chrome 当作扩展加载；以 `_` 开头的文件名或目录名据称是 Chrome 保留名，会导致加载失败，在根目录新增文件前需留意。
+注意：根目录整体被 Chrome 当作扩展加载。以 `_` 开头的文件或目录名是 Chrome 保留名，会导致加载失败（`Needs Verification`，未实测），新增文件时避开。
 
 ## 2. 数据流
 
-主链路（`init.md` 指定）：`chrome.tabs` 事件 → `background.js` → `content.js`（Shadow DOM）。
+```
+chrome.tabs / windows / storage 事件
+        │  （60ms 防抖）
+        ▼
+background.js ── buildState() ──► tabs.sendMessage → 每个普通窗口的活跃标签页（content.js）
+        ▲                      └► runtime.sendMessage → popup（若打开）
+        │
+        └── runtime.sendMessage ◄── content.js / popup 的取数与操作请求
+```
 
-- **状态下行**：background 监听标签事件，重新计算聚合结果，把最新状态广播给当前活跃标签页里的 content script。
-- **操作上行**：content script 不能调用 `chrome.tabs`（§4.1 第 1 条），切换、关闭、暂存、恢复等操作一律以消息交给 background 执行。
-- **popup**：与 content script 使用同一套消息协议，向 background 取数和发指令。
+- **状态下行（推）**：标签事件触发防抖广播，只发给各窗口的活跃标签页；没有 content script 的页面发送失败属预期，已捕获。
+- **状态下行（拉）**：停靠栏每次展开、页面重新可见、执行完任一操作后，都会主动 `getState`，因此不依赖是否收到过广播。
+- **操作上行**：content script 不能调用 `chrome.tabs`，所有标签操作以消息交给 background 执行。
+- **偏好**：content / popup 直接读写 `chrome.storage.local` 的 `prefs`，并通过 `storage.onChanged` 在所有页面间同步。
 
-消息协议（消息类型与载荷结构）尚未设计：`Needs Verification`，开发时定稿后补入本文。
+## 3. 消息协议
 
-## 3. 状态与存储
+所有消息都是 `{ type: string, ... }`。background 校验 `sender.id` 为本扩展，并校验参数类型。
 
-| 数据 | 存放位置 | 依据 |
+**content / popup → background**（`chrome.runtime.sendMessage`），响应统一为 `{ ok: true, ...data }` 或 `{ ok: false, error }`：
+
+| type | 参数 | 返回 data | 行为 |
+| :--- | :--- | :--- | :--- |
+| `getState` | — | `{ state, self }` | 取完整状态；`self` 为发送方所在的 `{ tabId, windowId }`（popup 取最近聚焦窗口的活跃标签） |
+| `activateTab` | `tabId: number` | — | 激活标签并聚焦其窗口 |
+| `closeTabs` | `tabIds: number[]` | — | 关闭标签 |
+| `stashGroup` | `tabIds: number[]`, `name?: string` | `{ stashed }` | 先写入暂存区，再关闭这些标签 |
+| `restoreStash` | `id: string` | `{ restored, failed }` | 在发送方窗口后台打开全部网址，成功的从条目中移除 |
+| `deleteStash` | `id: string` | — | 删除暂存条目 |
+| `dedupe` | — | `{ closed }` | 关闭重复标签 |
+
+**background → content / popup**，接收方回 `{ ok: true }`：
+
+| type | 载荷 | 说明 |
 | :--- | :--- | :--- |
-| 停靠位置偏好 | `chrome.storage.local` | `init.md` 明确 |
-| 暂存区（被收起的聚合组） | 拟用 `chrome.storage.local` | `init.md` 只称"本地暂存区" |
-| 固定（Pin）状态、当前视图、分组折叠状态 | `Needs Verification` | `init.md` 未说明是否持久化 |
-| 标签实时状态与聚合结果 | 不持久化，随时由 `chrome.tabs` 的查询结果重新计算 | Service Worker 会被终止，见 §4.1 第 2 条 |
+| `state` | `{ state, self? }` | 状态广播；发给 popup 时不带 `self` |
+| `toggle` | — | 快捷键触发，仅停靠栏处理 |
 
-存储键名与数据结构尚未设计：`Needs Verification`。
+**`state` 结构**：
 
-`chrome.storage.local` 的默认配额是 10 MB（Chrome 113 及更早为 5 MB），默认对 content script 开放，用户清除缓存和浏览记录时数据仍保留（来源：Storage API）。
+```
+{
+  tabs: [{ id, windowId, title, url, domain, active, audible, lastAccessed }],  // 按窗口、索引排序
+  stashes: [{ id, name, createdAt, tabs: [{ url, title }] }],                    // 新的在前
+  duplicateCount: number
+}
+```
 
-## 4. 平台约束与待验证技术点
+`domain` 是 background 计算出的聚合键；按键分组、搜索过滤与排序在界面层完成。
 
-### 4.1 已核实的平台事实
+## 4. 状态与存储
 
-1. **Content script 的 API 范围**：只能直接使用 `dom`、`i18n`、`storage`，以及 `runtime` 的 `connect()`、`getManifest()`、`getURL()`、`id`、`onConnect`、`onMessage`、`sendMessage()`；Tabs API 只能在 Service Worker 和扩展页面里使用。因此标签操作必须经 background 转发。（来源：Content scripts、Tabs API）
-2. **Service Worker 生命周期**：空闲 30 秒后会被终止（收到事件或调用扩展 API 会重置计时），全局变量随之丢失；事件监听器必须在脚本顶层同步注册。因此 background 不能把内存变量当作唯一数据源。（来源：Service worker lifecycle、Service worker events）
-3. **`tabs` 权限的作用**：`Tab` 的 `url`、`pendingUrl`、`title`、`favIconUrl` 需要 `tabs` 权限或对应的 host 权限才能读到。（来源：Tabs API）
-4. **`Tab.lastAccessed`**：标签最近一次在其窗口内变为活跃的时间（毫秒时间戳），自 Chrome 121 起可用，可作为 F2.2「按最近访问排序」的数据来源。（来源：Tabs API）
-5. **Favicon 接口**：`favicon` 权限对应地址 `chrome-extension://<扩展ID>/_favicon/?pageUrl=<页面URL>&size=<尺寸>`；要在 content script 注入网页的界面里使用，必须把 `_favicon/*` 声明为 `web_accessible_resources`。（来源：Favicons）
-6. **快捷键**（来源：Commands API）：
-   - 组合键必须包含 `Ctrl` 或 `Alt`，`Alt+S` 符合规则；macOS 上 `Alt` 即 `Option` 键。
-   - 命令默认只在 Chrome 获得焦点时生效。系统级全局命令（`"global": true`）只允许 `Ctrl+Shift+[0..9]`，所以 `init.md` 所说的"全局快捷键 `Alt+S`"只能是浏览器范围内的全局。
-   - 部分系统与 Chrome 快捷键优先级更高且无法覆盖；与其他扩展冲突时，后注册的一方不生效；用户可在 `chrome://extensions/shortcuts` 修改。
-   - 保留命令 `_execute_action` 不会触发 `commands.onCommand`；一个扩展最多声明 4 个建议快捷键。
-7. **Popup**：action 配置了 popup 之后，`action.onClicked` 不再触发；`action.openPopup()` 自 Chrome 127 起对所有扩展可用（118–126 仅限策略安装的扩展）。（来源：Action API）
-8. **manifest 声明的 CSS**：`content_scripts` 的 `css` 文件在页面 DOM 构建之前注入页面文档。（来源：Content scripts）
-9. **`web_accessible_resources`**：默认没有任何资源对网页开放，因为开放后恶意网站可借此探测扩展；content script 本身不需要声明。（来源：Web accessible resources）
+`chrome.storage.local` 的两个键：
 
-### 4.2 待验证与待决策（Needs Verification）
+| 键 | 结构 | 写入方 |
+| :--- | :--- | :--- |
+| `prefs` | `{ side: 'left'\|'top'\|'right'\|'bottom', pinned: boolean, view: 'group'\|'flat', collapsed: string[] }`（`collapsed` 为已折叠分组的域名键） | content / popup |
+| `stashes` | 见 §3 的 `stashes` | background（读-改-写经串行队列） |
+
+读取时都经过 `sanitize*` 校验并补默认值，改结构时须保持对存量数据的兼容。
+
+标签实时状态不持久化：Service Worker 空闲约 30 秒即被终止，`background.js` 不保留任何内存状态，每次都从 `chrome.tabs.query` 重新计算。临时展开（悬停 / 快捷键）是各页面内的瞬时状态，不持久化。
+
+## 5. 关键实现决策与平台事实
+
+1. **样式进入 Shadow DOM**：在 shadow root 内放 `<link rel="stylesheet" href="chrome-extension://…/content.css">`，为此把 `content.css` 声明为 `web_accessible_resources`。样式加载完成前根节点保持 `hidden`；加载失败则移除停靠栏。实测在 `default-src 'none'; style-src 'none'; img-src 'none'` 的严格 CSP 页面上样式与图标仍正常加载。
+2. **Favicon**：统一用 `chrome-extension://<id>/_favicon/?pageUrl=…&size=32`（`favicon` 权限 + `web_accessible_resources`）。暂存区的条目没有对应标签，也能靠网址取到图标。代价是网页可以借这两个可访问资源探测到本扩展已安装。
+3. **宿主节点**：`<div id="chromebar-host">` 追加到 `<html>` 下，内联样式 `all: initial` + 零尺寸 `position: fixed` + 最大 `z-index`；面板与感应条各自 `position: fixed`。只在顶层框架、HTML 文档、非无痕上下文中挂载。
+4. **不可信输入**：标题、URL 只经 `textContent` / 属性写入；界面事件一律要求 `isTrusted`，页面脚本合成的点击、悬停不会触发任何操作。
+5. **Shadow DOM 为 `open`（`init.md` 硬约束）的后果**：页面脚本可读取展开状态下的标签标题与网址。缓解：收起时清空列表。见 `PRODUCT_SPEC.md` P5。
+6. **按键隔离**：面板内的键盘事件在 shadow 内停止冒泡，不触发网站快捷键（网站在捕获阶段注册的监听仍会先收到）。
+7. **扩展重载**：旧页面中的脚本在首次通信失败时检测到上下文失效并自毁；新脚本注入时先移除残留的宿主节点。扩展安装 / 更新后已打开的页面不会自动获得 content script，需刷新。
+8. **快捷键**：`commands.onCommand` → 向活跃标签页发 `toggle`；发送失败（受限页面）时调用 `action.openPopup()`（Chrome 127+，失败只记日志）。命令只在 Chrome 聚焦时生效，无法做成系统级全局快捷键（系统级只允许 `Ctrl+Shift+[0..9]`）。
+9. **其他平台事实**：content script 只能直接使用 `storage`、`runtime` 的消息相关接口等少数 API；事件监听器须在 Service Worker 顶层同步注册；`Tab.lastAccessed` 自 Chrome 121 起可用；配置了 popup 后 `action.onClicked` 不再触发。
+
+## 6. 待验证
 
 | # | 问题 | 说明 |
 | :--- | :--- | :--- |
-| T1 | `content.css` 如何作用于 Shadow DOM | 经 manifest `css` 注入的样式位于页面文档（§4.1 第 8 条），而文档级样式不会作用到 shadow root 内部；官方 Content scripts 文档没有提及 Shadow DOM。候选方案：在 shadow root 内用 `<link>` 引入（预计需要把 `content.css` 声明为 `web_accessible_resources`），或由 `content.js` 取得样式文本后以 `<style>` / `adoptedStyleSheets` 注入。需实测后定案。 |
-| T2 | 已打开标签页的注入 | 扩展安装或更新后，已打开的页面能否自动获得 content script，官方文档没有说明（通常认为不能）。若不能，则需要用户刷新页面，或申请 `scripting` 加 host 权限做程序化注入；后者超出权限基线，须用户确认。 |
-| T3 | 广播目标与失败处理 | 多窗口下每个窗口各有一个活跃标签页；向没有 content script 的页面（受限页面、T2 的情形）发消息会失败，需要捕获。切换到某个标签时如何保证它的停靠栏拿到最新状态（推送还是拉取）待设计。 |
-| T4 | 受限页面上的快捷键 | 受限页面没有 content script。按下快捷键时是调用 `action.openPopup()` 打开兜底面板（需 Chrome 127+），还是不响应，待定。 |
-| T5 | 无法注入的页面范围 | `init.md` 举例 `chrome://` 与空白新标签页；完整范围（如 Chrome 应用商店）待核实。 |
-| T6 | Favicon 来源 | `_favicon` 接口需要声明 `web_accessible_resources`（网页可借此探测扩展，见 §4.1 第 9 条）；`Tab.favIconUrl` 直接加载站点图标，是否受宿主页面 CSP 或混合内容限制待实测。两者取其一或组合。 |
-| T7 | 域名聚类算法 | 见 `PRODUCT_SPEC.md` P2。 |
-| T8 | `/` 与宿主页面快捷键的冲突 | 不少网站自己用 `/` 聚焦搜索。需限定只在停靠栏展开且焦点不在页面输入框时拦截，具体规则待定。 |
-| T9 | 最低 Chrome 版本 | 取决于最终使用的 API：`Tab.lastAccessed` 需要 121+，`action.openPopup()` 需要 127+；`favicon` 权限的起始版本官方页面没有注明。 |
-| T10 | 默认工具栏图标 | 不提供图标文件时工具栏显示什么，官方 Action 文档没有说明。见 `PRODUCT_SPEC.md` P11。 |
+| T1 | 真实按键触发 `Alt+S` | 验证时用等效的 `toggle` 消息代替，命令注册本身与 macOS 上的按键可用性未实测 |
+| T2 | 受限页面上的 `action.openPopup()` | 未实测 |
+| T3 | 无法注入的页面完整范围 | 已知 `chrome://`、新标签页、Chrome 应用商店；其余未核实 |
+| T4 | 多窗口、无痕窗口 | 逻辑已写，未实测 |
+| T5 | 对 `<html>` 设置了 `transform` / `filter` 的网页 | 这类页面会改变 `position: fixed` 的参照，停靠栏位置可能异常，未实测 |
 
-## 5. 参考文档
+## 7. 参考文档
 
 - Content scripts：<https://developer.chrome.com/docs/extensions/develop/concepts/content-scripts>
 - Service worker lifecycle：<https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle>
-- Service worker events：<https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/events>
 - Tabs API：<https://developer.chrome.com/docs/extensions/reference/api/tabs>
 - Storage API：<https://developer.chrome.com/docs/extensions/reference/api/storage>
 - Favicons：<https://developer.chrome.com/docs/extensions/how-to/ui/favicons>

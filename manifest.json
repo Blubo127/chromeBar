@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "chromeBar",
+  "version": "0.1.0",
+  "description": "超轻量的标签页聚合栏：四向停靠、按域名聚合、分组暂存与恢复。",
+  "minimum_chrome_version": "121",
+  "permissions": ["tabs", "storage", "favicon"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "chromeBar",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["content.css", "_favicon/*"],
+      "matches": ["<all_urls>"]
+    }
+  ],
+  "commands": {
+    "toggle-bar": {
+      "suggested_key": {
+        "default": "Alt+S",
+        "mac": "Alt+S"
+      },
+      "description": "展开 / 收起标签聚合栏"
+    }
+  }
+}
