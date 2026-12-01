@@ -6,7 +6,7 @@
 
 - **浏览器**：Chrome 121 及以上（`manifest.json` 的 `minimum_chrome_version`；`Tab.lastAccessed` 需要 121，受限页面的快捷键兜底 `action.openPopup()` 需要 127）。
 - **工具链**：不需要 Node.js、Python、包管理器或任何构建工具。
-- **Git**：仓库已初始化，按 `AGENTS.md` §5 执行 `git status` / `git diff` 检查。
+- **Git**：远程 `origin` 为 `https://github.com/Blubo127/chromeBar.git`；开发在 `dev` 分支进行（见 §5），按 `AGENTS.md` §5 执行 `git status` / `git diff` 检查。
 
 ## 2. 加载与运行
 
@@ -35,13 +35,29 @@
 - **脚本化实测（可选做法）**：Chrome 137 起正式版不再支持 `--load-extension`。首版的验证是用临时脚本通过 `--remote-debugging-pipe --enable-unsafe-extension-debugging` 启动一个独立临时配置的 Chrome，再用 DevTools 协议的 `Extensions.loadUnpacked` 加载本目录，并以 `Input.dispatch*` 发送真实（`isTrusted`）的鼠标键盘事件。脚本未入库（零依赖约束下是否保留开发期脚本待用户确认）；做法与覆盖项记录在 `logs/20261129-02-核心功能首版实现.md`。注意本机若配置了系统代理，测试用的本地域名需加 `--no-proxy-server`。
 - 汇报时写明实际验证了哪些项、哪些没有验证。
 
-## 5. 版本与发布
+## 5. 分支、版本与发布
+
+### 5.1 分支
+
+| 分支 | 用途 |
+| :--- | :--- |
+| `main` | 稳定线与 GitHub 默认分支。只通过合并 `dev` 更新，版本标签打在这里 |
+| `dev` | 日常开发分支，所有改动先提交到这里 |
+
+两个分支在本地和 `origin` 上都存在，本地分支各自跟踪同名远程分支。
+
+- **开始工作**：`git switch dev && git pull`。
+- **把 `dev` 合入 `main`**（由用户决定时机）：`git switch main && git merge --ff-only dev && git switch dev`。`main` 上没有独立提交，快进即可；快进失败说明有人直接改了 `main`，先查清原因再处理，不要强推。
+- **推送**须用户明确要求：`git push origin dev`，合并后 `git push origin main`。
+
+### 5.2 版本与标签
+
 
 - **版本号**：语义化版本。Chrome 要求 manifest 的 `version` 只能是 1–4 段点分整数，不能带 `-alpha.1` 这类后缀，因此：
   - `version` 写数字主体，如 `1.0.0`；
   - `version_name` 写完整版本，如 `1.0.0-alpha.1`（`chrome://extensions` 中显示的是它）。
 - **Git 标签**：`v` + 完整版本，如 `v1.0.0-alpha.1`，使用附注标签（`git tag -a`），打在包含该版本号改动的提交上。
-- **发版步骤**：改 `manifest.json` 的 `version` / `version_name` → 验证扩展可加载 → 提交 → `git tag -a v<版本> -m "<说明>"` → 需要时 `git push origin v<版本>`（推送须用户明确要求）。
+- **发版步骤**：在 `dev` 上改 `manifest.json` 的 `version` / `version_name` → 验证扩展可加载 → 提交 → 合入 `main` → 在 `main` 上 `git tag -a v<版本> -m "<说明>"` → 需要时 `git push origin v<版本>`（推送须用户明确要求）。
 - **已有标签**：`v1.0.0-alpha.1`（2026-12-01，首个可运行版本）。
 - **注意**：同一 `1.0.0` 下的各预发布版（alpha.1、alpha.2…）与正式版的 `version` 相同。本地加载不受影响；若将来上架 Chrome Web Store（每次上传要求 `version` 递增），需改用第四段区分，届时再定。
 

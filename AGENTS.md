@@ -55,6 +55,7 @@
 
 - **编码约束**：优先复用现有模块与模式，拒绝过度抽象。改 `chrome.storage` 数据结构须兼容存量数据；改消息协议须同时检查 background、content、popup 三端的调用与参数校验。标签标题、URL 等来自网页的内容一律视为不可信输入，禁止拼入 `innerHTML`。严禁硬编码 Secret、吞掉错误或绕过安全校验。
 - **诚实验证**：本项目没有构建步骤，暂未配置自动化测试与 Lint。改动后按 `docs/DEVELOPMENT.md` 在 Chrome 中加载扩展，手动验证受影响的功能；未验证或验证失败必须如实说明，严禁声称通过。完成后核对 `git diff`。
+- **分支约定**：日常开发一律在 `dev` 分支进行；`main` 只接收从 `dev` 合并过来的内容，不直接在 `main` 上提交。动手前用 `git status` 确认当前在 `dev`。流程见 `docs/DEVELOPMENT.md` §5。
 - **Git 红线**：保留用户已有的未提交修改；未经明确授权，禁止 `git reset --hard`、`git clean -fd`、`git push --force`；未要求时不主动 Push。确保 `.run/` 与密钥（含扩展打包私钥 `*.pem`）不入库，且不误忽略 `docs/`、`requests/`、`logs/`。
 
 ## 6. 文档与记录维护（重要任务必检）
