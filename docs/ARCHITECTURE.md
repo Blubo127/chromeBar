@@ -1,6 +1,6 @@
 # 架构（ARCHITECTURE）
 
-> **状态：已按 v0.1.0 的真实实现修订（2026-11-29）。** §5 的平台事实来自 Chrome 官方文档（链接见 §7）与本项目在 Chrome 158 上的实测。
+> **状态：已按真实实现修订（当前版本 `1.0.0-alpha.1`）。** §5 的平台事实来自 Chrome 官方文档（链接见 §7）与本项目在 Chrome 158 上的实测。
 
 ## 1. 模块与职责
 
@@ -8,7 +8,7 @@
 
 | 文件 | 运行环境 | 职责 |
 | :--- | :--- | :--- |
-| `manifest.json` | — | MV3 声明：权限 `tabs` / `storage` / `favicon`；命令 `toggle-bar`（`Alt+S`）；content script 匹配 `<all_urls>`；`web_accessible_resources` 开放 `content.css` 与 `_favicon/*`；`minimum_chrome_version` 121 |
+| `manifest.json` | — | MV3 声明：权限 `tabs` / `storage` / `favicon`；命令 `toggle-bar`（`Alt+S`）；content script 匹配 `<all_urls>`；`web_accessible_resources` 开放 `content.css` 与 `_favicon/*`；`minimum_chrome_version` 121；版本号 `version` + `version_name`（规则见 `DEVELOPMENT.md` §5） |
 | `background.js` | Service Worker | 监听 `chrome.tabs` / `chrome.windows` / `chrome.storage` 事件；计算域名、重复标签；执行切换、关闭、暂存、恢复、去重；向各窗口的活跃标签页与 popup 广播状态；处理快捷键 |
 | `content.js` | Content Script；同时被 `popup.html` 以普通脚本引入 | 界面层。导出 `createApp(mode)`，包含渲染、搜索、收展状态机与全部交互。作为 content script 时自行创建 Shadow DOM 宿主并挂载 `dock` 模式；在扩展页面中只把 `createApp` 挂到 `window.ChromeBar` |
 | `content.css` | Shadow DOM 内的 `<link>`；`popup.html` 的 `<link>` | 停靠栏与 popup 共用的全部样式。**不**写进 manifest 的 `content_scripts.css`，因此不会进入宿主页面文档 |

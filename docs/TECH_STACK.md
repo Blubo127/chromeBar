@@ -1,6 +1,6 @@
 # 技术栈（TECH_STACK）
 
-> **状态：已按此选型实现 v0.1.0（2026-11-29）。** 选型全部来自 `init.md` 的技术约束，并覆盖 `AI_WORKFLOW.md` §2 的通用默认（React + TypeScript、FastAPI 等）。
+> **状态：已按此选型实现（当前版本 `1.0.0-alpha.1`）。** 选型全部来自 `init.md` 的技术约束，并覆盖 `AI_WORKFLOW.md` §2 的通用默认（React + TypeScript、FastAPI 等）。
 
 ## 1. 选型
 
@@ -29,6 +29,6 @@
 
 ## 4. 待确认（Needs Verification）
 
-- **开发期工具**：`init.md` 没有提到 Lint、格式化或自动化测试。零构建与零依赖约束针对的是扩展产物；是否允许只在开发期使用的工具（会带来 `node_modules/`）需用户确认，目前不引入。v0.1.0 的实测脚本只用了本机 Node.js 内置模块，放在仓库之外，未入库。
+- **开发期工具**：`init.md` 没有提到 Lint、格式化或自动化测试。零构建与零依赖约束针对的是扩展产物；是否允许只在开发期使用的工具（会带来 `node_modules/`）需用户确认，目前不引入。首版的实测脚本只用了本机 Node.js 内置模块，放在仓库之外，未入库。
 - **其他 Chromium 浏览器**：是否需要兼容 Edge 等，`init.md` 未说明；目前只在 Chrome 158 上验证过。
 - **`browser.*` 命名空间**：Chrome 官方文档的部分示例已改用 `browser.*`，它的可用版本尚未核实；确认之前只用 `chrome.*`。

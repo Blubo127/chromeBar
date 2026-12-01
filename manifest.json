@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "chromeBar",
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "version_name": "1.0.0-alpha.1",
   "description": "超轻量的标签页聚合栏：四向停靠、按域名聚合、分组暂存与恢复。",
   "minimum_chrome_version": "121",
   "permissions": ["tabs", "storage", "favicon"],
